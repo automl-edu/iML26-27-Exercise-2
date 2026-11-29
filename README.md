@@ -15,11 +15,11 @@ effects (ALE) plots, against each other and, on synthetic data, against the true
 
 ## 1. Datasets
 
-| Dataset | Rows | Target | Features we explain | Why it is interesting |
-| --- | ---: | --- | --- | --- |
-| **Bike Sharing** (OpenML 42712; Fanaee-T & Gama, 2014) | 17 379 | bikes rented per hour | hour, temperature, humidity | Effects everyone can check by intuition: morning and evening rush hours, nice weather |
-| **California Housing** (scikit-learn; Pace & Barry, 1997) | 20 640 | median house value (100 k USD) | median income, house age, latitude | Strongly correlated features (latitude/longitude, rooms/bedrooms), where PDP and ALE can disagree |
-| **Friedman #1** (synthetic; Friedman, 1991) | 3 000 | `10 sin(πx1x2) + 20(x3−0.5)² + 10x4 + 5x5 + noise` | x3 (U-shape), x4 (linear), x7 (no effect) | The true effect is known, so we can measure how **wrong** an explanation is |
+| Dataset                                                   |   Rows | Target                                             | Features we explain                       | Why it is interesting                                                                             |
+| --------------------------------------------------------- | -----: | -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Bike Sharing** (OpenML 42712; Fanaee-T & Gama, 2014)    | 17 379 | bikes rented per hour                              | hour, temperature, humidity               | Effects everyone can check by intuition: morning and evening rush hours, nice weather             |
+| **California Housing** (scikit-learn; Pace & Barry, 1997) | 20 640 | median house value (100 k USD)                     | median income, house age, latitude        | Strongly correlated features (latitude/longitude, rooms/bedrooms), where PDP and ALE can disagree |
+| **Friedman #1** (synthetic; Friedman, 1991)               |  3 000 | `10 sin(πx1x2) + 20(x3−0.5)² + 10x4 + 5x5 + noise` | x3 (U-shape), x4 (linear), x7 (no effect) | The true effect is known, so we can measure how **wrong** an explanation is                       |
 
 For Bike Sharing, the models use 5 features: hour, working day, temperature, humidity and year
 (`BIKE_FEATURES` in [`data.py`](iml_feature_effects/data.py)). k-NN weighs every standardized feature
@@ -39,14 +39,14 @@ prediction is the average target of the k most similar training rows.
 
 The three models we explain on each dataset:
 
-| Level | How chosen | Bike Sharing | California Housing | Friedman #1 |
-| --- | --- | --- | --- | --- |
-| **underfit** | k = 10 % of the training set | k = 1303 · train 0.40 / test 0.41 | k = 1548 · 0.47 / 0.46 | k = 225 · 0.57 / 0.57 |
-| **well fit** | best 5-fold CV R² on the training set | k = 8 · 0.88 / 0.85 | k = 8 · 0.78 / 0.70 | k = 8 · 0.81 / 0.76 |
-| **overfit** | k = 1 | k = 1 · 0.97 / 0.77 | k = 1 · 1.00 / 0.53 | k = 1 · 1.00 / 0.56 |
+| Level        | How chosen                            | Bike Sharing                      | California Housing     | Friedman #1           |
+| ------------ | ------------------------------------- | --------------------------------- | ---------------------- | --------------------- |
+| **underfit** | k = 10 % of the training set          | k = 1303 · train 0.40 / test 0.41 | k = 1548 · 0.47 / 0.46 | k = 225 · 0.57 / 0.57 |
+| **well fit** | best 5-fold CV R² on the training set | k = 8 · 0.88 / 0.85               | k = 8 · 0.78 / 0.70    | k = 8 · 0.81 / 0.76   |
+| **overfit**  | k = 1                                 | k = 1 · 0.97 / 0.77               | k = 1 · 1.00 / 0.53    | k = 1 · 1.00 / 0.56   |
 
 (train R² / test R², 75/25 split, seed 0.) **Why each level:** the underfit models score low on train
-*and* test data, so they lack capacity, not data. The overfit models reach (almost) perfect train R² but
+_and_ test data, so they lack capacity, not data. The overfit models reach (almost) perfect train R² but
 lose 0.08–0.20 test R² against the well-fit model: they memorise the training rows. (Bike Sharing k = 1
 stays below 1.0 on train data because some rows share all 5 feature values but have different counts.)
 The validation curves show the whole range:
@@ -55,24 +55,24 @@ The validation curves show the whole range:
 
 ## 3. Explanations and what we measure about them
 
-| Method | Question it answers | Reference |
-| --- | --- | --- |
-| **PDP** | Set the feature to a value for *every* row: how does the *average* prediction change? | Friedman, 2001 |
-| **ICE** | The same, one line per row: do all rows react the same way? (PDP = average of ICE) | Goldstein et al., 2015 |
-| **ALE** | Only move rows a little within their own neighbourhood of the feature: avoids impossible feature combinations when features are correlated | Apley & Zhu, 2020 |
+| Method  | Question it answers                                                                                                                        | Reference              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| **PDP** | Set the feature to a value for _every_ row: how does the _average_ prediction change?                                                      | Friedman, 2001         |
+| **ICE** | The same, one line per row: do all rows react the same way? (PDP = average of ICE)                                                         | Goldstein et al., 2015 |
+| **ALE** | Only move rows a little within their own neighbourhood of the feature: avoids impossible feature combinations when features are correlated | Apley & Zhu, 2020      |
 
 All effects are computed on the same 300 test rows; curves are centered (mean 0), so only the shape
 matters. For every curve we measure ([`effects.py`](iml_feature_effects/effects.py)):
 
-- **Amplitude**: range of the curve, divided by the standard deviation of the target. *How much does the
-  feature seem to matter?*
-- **Roughness**: mean change in slope between grid segments (scale-free, 0 = straight line). *Continuity:
-  does the curve wiggle?*
+- **Amplitude**: range of the curve, divided by the standard deviation of the target. _How much does the
+  feature seem to matter?_
+- **Roughness**: mean change in slope between grid segments (scale-free, 0 = straight line). _Continuity:
+  does the curve wiggle?_
 - **Instability**: every model is refit 5 times on random 80 % subsets of the training data; the
-  pointwise standard deviation of the 5 curves, averaged over the grid, divided by std(y). *Consistency:
-  do refits tell the same story?*
+  pointwise standard deviation of the 5 curves, averaged over the grid, divided by std(y). _Consistency:
+  do refits tell the same story?_
 - **Truth error** (Friedman #1 only): root mean squared distance to the true, centered effect, divided by
-  std(y). *Is the explanation right?*
+  std(y). _Is the explanation right?_
 
 ## 4. Results
 
@@ -114,7 +114,7 @@ roughness and instability grow steadily, and much faster for ALE (dashed) than f
 
 ![Distance to the true effect on Friedman #1](results/truth_error.png)
 
-**A surprise:** on Friedman #1 the PDP of the *overfit* model is closer to the truth for x3 and x4 than
+**A surprise:** on Friedman #1 the PDP of the _overfit_ model is closer to the truth for x3 and x4 than
 the PDP of the best-predicting model (0.15 vs. 0.20 and 0.11 vs. 0.17 std(y)). With 10 features, 5 of
 them pure noise, averaging over 8 neighbours already blurs the effects (bias), while k = 1 has little
 bias and the PDP averages its variance away. The price: rough curves, unstable refits and invented effects
@@ -173,27 +173,27 @@ presentation/           # presentation.pdf
 ## References
 
 - Apley, D. W., & Zhu, J. (2020). Visualizing the effects of predictor variables in black box supervised
-  learning models. *Journal of the Royal Statistical Society: Series B*, 82(4), 1059–1086.
+  learning models. _Journal of the Royal Statistical Society: Series B_, 82(4), 1059–1086.
 - Fanaee-T, H., & Gama, J. (2014). Event labeling combining ensemble detectors and background knowledge.
-  *Progress in Artificial Intelligence*, 2, 113–127.
-- Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics*, 19(1),
+  _Progress in Artificial Intelligence_, 2, 113–127.
+- Friedman, J. H. (1991). Multivariate adaptive regression splines. _The Annals of Statistics_, 19(1),
   1–67.
-- Friedman, J. H. (2001). Greedy function approximation: A gradient boosting machine. *The Annals of
-  Statistics*, 29(5), 1189–1232.
+- Friedman, J. H. (2001). Greedy function approximation: A gradient boosting machine. _The Annals of
+  Statistics_, 29(5), 1189–1232.
 - Goldstein, A., Kapelner, A., Bleich, J., & Pitkin, E. (2015). Peeking inside the black box: Visualizing
-  statistical learning with plots of individual conditional expectation. *Journal of Computational and
-  Graphical Statistics*, 24(1), 44–65.
-- Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.).
+  statistical learning with plots of individual conditional expectation. _Journal of Computational and
+  Graphical Statistics_, 24(1), 44–65.
+- Hastie, T., Tibshirani, R., & Friedman, J. (2009). _The Elements of Statistical Learning_ (2nd ed.).
   Springer.
 - Molnar, C., König, G., Herbinger, J., Freiesleben, T., Dandl, S., Scholbeck, C. A., Casalicchio, G.,
   Grosse-Wentrup, M., & Bischl, B. (2022). General pitfalls of model-agnostic interpretation methods for
-  machine learning models. In *xxAI – Beyond Explainable AI* (LNCS 13200, pp. 39–68). Springer.
-- Pace, R. K., & Barry, R. (1997). Sparse spatial autoregressions. *Statistics & Probability Letters*,
+  machine learning models. In _xxAI – Beyond Explainable AI_ (LNCS 13200, pp. 39–68). Springer.
+- Pace, R. K., & Barry, R. (1997). Sparse spatial autoregressions. _Statistics & Probability Letters_,
   33(3), 291–297.
 
 ## AI statement
 
-[Write this yourself, and keep it true and identical to the AI slide. What happened: Claude Code (Claude
-Opus 5.5) proposed the approach, wrote the code, tests and this README, and explained each part; we
-chose to go ahead with the plan, ran and checked the experiments, and present the results. Add how you
-made your slides.]
+We used Claude Code (Claude Opus 5.5) for this exercise. We are new to machine learning, so we first used it to -
+learn the concepts: underfitting vs. overfitting, cross-validation, k-nearest neighbours, PDP/ICE/ALE feature effects, and why a stable explanation is not always a correct one.
+
+We then under Claude codes supervision wrote the code (datasets, experiment and code) and this README, and explained every part to us. We ran the experiments, which sets the threshold, checked the results, and made the presentation slides ourselves without AI. We take responsibility for the content of this repository.
