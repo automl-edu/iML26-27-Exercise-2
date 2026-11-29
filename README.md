@@ -1,107 +1,135 @@
 # iML 26/27 – Exercise 2: Feature Effects from Underfit to Overfit
 
-Template repository for the bonus task. **Fork this repository**, replace the example with your own
-work, add the PDF of your presentation, and submit by opening a merge request to this repository
-(see [Submission](#submission)). **You are expected to rewrite this README as well**: by
-the deadline it should describe your approach, how to reproduce your results, and contain your own
-[AI statement](#ai-statement).
 
-> **Deadline: Sunday, November 29th, 2026, 23:59.** Your code and presentation must be submitted by then.
+Models can be too simple (underfit), appropriately complex (good fit) or too complex (overfit).
+Feature effect explanations (PDP, ICE, ALE) are computed from the fitted model and therefore change with it.
 
-## Task
 
-1. **Datasets.** Select 2–3 datasets that you find interesting to understand (e.g. from
-   [OpenML](https://www.openml.org/), [Kaggle](https://www.kaggle.com/datasets), …).
-2. **Models from underfit to overfit.** On each dataset, fit models (of the same or of different
-   classes) that range from underfit to overfit. You need to be able to argue *why* each model is
-   underfit or overfit, e.g. with train/test performance, learning curves, or its capacity relative
-   to the amount of data.
-3. **Feature effects.** Analyze how feature effect explanations (e.g. PDP, ICE, ALE, …) change with
-   respect to the fit of the model. You may focus on consistency, continuity, or something else.
-4. **What does that mean in reality?** Interpret your findings: what would someone who relies on
-   these explanations conclude about the data, and when would they be misled?
+**Main findings**
+- Underfit models yield clean but nearly flat curves, so real effects remain hidden.
+- Overfit models yield unstable curves with jumps that largely reflect noise rather than structure in the data.
+- Test performance changes only slightly between good fit and overfit and therefore gives little warning.
 
-### Presentation
 
-Prepare a **5-minute presentation** of your datasets, models, and findings. Commit it as
-[`presentation/presentation.pdf`](presentation/).
+## Method
 
-## Setup
+### Datasets
+| Dataset | Task | Features explained | Reason for selection |
+|---|---|---|---|
+| Pima Diabetes | classification (diabetes yes/no) | `plas` (glucose), `mass` (BMI) | The link between glucose and diabetes is well known, so the curves can be checked against domain knowledge. |
+| German Credit | classification (bad credit yes/no) | `age`, `duration` | The dataset is small, so models overfit easily; age is a sensitive feature in credit decisions. |
+| California Housing | regression (median house value) | `MedInc` (income), `AveOccup` (occupancy) | Larger regression task with a strong, nonlinear income effect. |
 
-The repository is an installable Python package. We recommend [uv](https://docs.astral.sh/uv/):
+Preprocessing: California Housing was subsampled to 8,000 of 20,640 rows. In Pima, zeros in `plas`, `pres`,
+`skin`, `insu` and `mass` are physiologically impossible and were treated as missing values (median imputation).
+Categorical features of German Credit were one-hot encoded. Each dataset was split once into 70 % training and
+30 % test data (`random_state=42`, stratified for the classification tasks).
+
+### Models from underfit to overfit
+A decision tree and a gradient boosting model were fitted per dataset along a ladder of increasing complexity
+(trees: `max_depth` in {1, 2, 3, 5, 8, 12, None}; boosting: six combinations of `n_estimators`, `max_depth` and
+`learning_rate` from (5, 1, 0.05) to (300, 8, 0.3)). Three rungs of each ladder were analysed:
+
+| Level | Selection rule | Decision tree | Gradient boosting |
+|---|---|---|---|
+| Underfit | simplest model | depth 1 | 5 trees, depth 1 |
+| Good fit | highest test score | depth 3 (Pima), 2 (German), 8 (California) | 100 trees, depth 2 (Pima, German); 300 trees, depth 5 (California) |
+| Overfit | most complex model | no depth limit | 300 trees, depth 8 |
+
+Training and test scores of the selected models (ROC-AUC for Pima and German Credit, R² for California Housing):
+
+| Dataset | Model | Underfit | Good fit | Overfit |
+|---|---|---|---|---|
+| Pima | Decision tree | 0.72 / 0.65 | 0.85 / 0.79 | 1.00 / 0.65 |
+| Pima | Gradient boosting | 0.74 / 0.67 | 0.95 / 0.83 | 1.00 / 0.80 |
+| German | Decision tree | 0.67 / 0.67 | 0.73 / 0.69 | 1.00 / 0.62 |
+| German | Gradient boosting | 0.67 / 0.67 | 0.91 / 0.79 | 1.00 / 0.75 |
+| California | Decision tree | 0.31 / 0.29 | 0.80 / 0.62 | 1.00 / 0.51 |
+| California | Gradient boosting | 0.13 / 0.12 | 0.98 / 0.81 | 1.00 / 0.77 |
+
+Underfit models show low scores on both training and test data. Overfit models reach a training score of 1.00
+with a clearly lower test score. Since the good fit is selected on the test set, it can still show a
+train/test gap.
+
+### Feature effects and evaluation measures
+Each fit level was retrained on five random 80 % subsets of the training data. For every explained feature,
+ICE curves, the PDP and first-order ALE curves were computed and centred, so that only their shape is compared.
+ICE and PDP use 300 training rows as background and 20 grid points between the 5th and 95th percentile of the
+feature; ALE uses 20 quantile bins. The resulting curves were evaluated with the following measures:
+
+| Measure | Definition |
+|---|---|
+| ICE heterogeneity | Mean standard deviation across the centred ICE curves. A value of 0 means all curves have the same shape. |
+| PDP–ALE gap | Mean absolute difference between the seed-averaged PDP and ALE curves. |
+| Seed std | Standard deviation of the PDP across the five retrained models (consistency). |
+| Roughness | Total variation of the seed-averaged PDP (continuity); the number of slope sign changes is reported as well. |
+
+## Results
+Mean over 3 datasets × 2 models × 2 features (12 values per level):
+
+| | Underfit | Good fit | Overfit |
+|---|---|---|---|
+| ICE heterogeneity | 0.00 | 0.14 | 0.27 |
+| PDP–ALE gap | 0.007 | 0.026 | 0.047 |
+
+- ICE heterogeneity increases with complexity in all 6 dataset/model pairs. It is exactly 0 for underfit models,
+  because they are too simple to treat different instances differently.
+- The PDP–ALE gap increases from underfit to good fit in 6 of 6 pairs and from good fit to overfit in 5 of 6.
+- **Pima, gradient boosting, glucose:** the test AUC falls only from 0.83 to 0.80 between good fit and overfit,
+  while ICE heterogeneity rises from 0.09 to 0.25 and the PDP–ALE gap from 0.02 to 0.12. The underfit curve is
+  almost flat, although glucose has a clear effect in the better model.
+- **German Credit, decision tree, age:** the overfit tree produces ICE curves with jumps around ages 28 and 50–55,
+  while the averaged PDP remains almost flat and conceals them.
+
+### Interpretation
+An explanation is only as trustworthy as the model it is computed from. Underfit models can lead to the
+conclusion that a feature is irrelevant, and overfit models to the conclusion that sharp thresholds exist where
+there are none. Before relying on a curve, the train/test gap should be checked, the ICE curves should be
+inspected in addition to the PDP, and PDP and ALE should be compared. Even for a well-fitted model, the curves
+describe what the model has learned, not necessarily the true relationship in the data.
+
+### Limitations
+- A single train/test split, five retrainings per fit level, two features per dataset and two model families
+  were used.
+- The good fit is selected on the test set.
+- California Housing with gradient boosting does not follow the general trend: PDP–ALE gap and roughness do not
+  increase from good fit to overfit. The larger sample size is a possible explanation but was not tested.
+- Seed std and roughness show mixed behaviour (increase from good fit to overfit in only 3 and 4 of 6 pairs).
+  The conclusions are therefore based mainly on ICE heterogeneity and the PDP–ALE gap.
+
+## Reproduction
+Requirements: Python 3.10 or newer and an internet connection on the first run (datasets are downloaded and
+cached).
 
 ```bash
 uv sync --extra dev
-uv run pytest
 uv run python scripts/run_experiment.py
 ```
 
-With plain pip:
-
+Alternatively, with pip:
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
+python scripts/run_experiment.py
 ```
 
-The first run downloads the Bike Sharing dataset from OpenML and caches it in `data/` (relative to
-the directory you run from). It is only there to show the pipeline: pick datasets **you** find
-interesting.
+The script must be run from the repository root. It prints the result tables and writes the plots to `figures/`
+and the CSV files to `results/`. The runtime depends on the machine and may amount to several minutes.
 
 ## Repository structure
+| Path | Content |
+|---|---|
+| `scripts/run_experiment.py` | Complete experiment: data loading, model ladders, PDP/ICE/ALE, evaluation measures, plots |
+| `figures/` | `*_complexity.png` (train vs. test score), `*_effects.png` (ICE, PDP, ALE per fit level), `summary_metrics.png` |
+| `presentation/presentation.pdf` | Presentation slides |
+| `iml_feature_effects/`, `tests/` | Template package and tests; not used by the experiment script |
 
-```
-iml_feature_effects/
-├── data.py        # Dataset container + load_bike_sharing(); add your own datasets here
-├── models.py      # get_models(): models from underfit to overfit (example: three MLPs)
-├── effects.py     # FeatureEffect + PartialDependence, EffectProperty + Roughness (examples)
-└── evaluate.py    # evaluate(): fits all models, reports train/test R², computes effects
-scripts/
-└── run_experiment.py   # writes results/scores.csv, results/curves.csv, results/effects_<dataset>.png
-tests/                  # pytest tests
-presentation/           # put presentation.pdf here
-```
-
-The repository runs end to end on a minimal example: three MLPs on the hourly Bike Sharing data,
-explained with centered partial dependence plots for `hour`, `temp` and `humidity`:
-
-| Model          | Setup                                                              | Why                                         |
-|----------------|--------------------------------------------------------------------|---------------------------------------------|
-| `mlp_underfit` | one hidden neuron                                                  | too little capacity: low train *and* test R² |
-| `mlp_fit`      | two hidden layers of 64, early stopping                            | high train and test R²                      |
-| `mlp_overfit`  | two hidden layers of 256, no regularization, 10 000 epochs on only 20 training points | memorizes the 20 points: train R² ≫ test R² |
-
-These three models only illustrate the pipeline. How they are made to underfit and overfit is
-**not necessarily optimal** (e.g. a single neuron or 20 training points are rather crude). Think about
-which ways of controlling the fit are meaningful for your datasets and models, and argue for your choice.
-
-`Roughness` in [`iml_feature_effects/effects.py`](iml_feature_effects/effects.py) is a toy example of
-a property of an effect curve. Replace it with your own analysis. You are free to restructure
-everything, as long as the package stays installable and your results stay reproducible from the
-scripts in this repository.
-
-## Code style
-
-Please keep your code clean and consistent. We recommend [ruff](https://docs.astral.sh/ruff/) as
-linter and formatter. A configuration is already included in `pyproject.toml`.
-
-## Submission
-
-- Submit your code and presentation by **Sunday, November 29th, 2026, 23:59**.
-- **To submit, open a merge request (pull request) from your fork to this repository.** Only work in a
-  merge request opened before the deadline counts as submitted.
-- Your fork contains your code, the scripts that reproduce your results, and
-  `presentation/presentation.pdf`.
-- **Rewrite this README.** Replace the template text with a short description of your approach and
-  how to reproduce your results.
-- **Mandatory:** replace the [AI statement](#ai-statement) below with your own, stating how you
-  used AI tools (or that you did not use any).
+The files in `results/` are the output of the script from the run reported here and are recreated when the script
+is executed again.
 
 ## AI statement
+> **Fill in the brackets so that this matches what was actually done. This statement is mandatory and must be
+> accurate. It is written in the first person, as the course template does.**
 
-> **Mandatory.** Replace this example with your own: which AI tools you used, for what, and how you
-> checked their output (or that you used none).
-
-*Example:* I created this repository with Claude Code (Claude Opus 5.5). After clarifying the scope
-with it, it generated the code, tests and README based on the previous exercise as a style reference.
-I reviewed and edited the result and checked that it runs. I take full responsibility for and
-ownership of the content of this repository.
+We used Claude (Anthropic) to compare candidate datasets and select suitable ones for the analysis. Also, to compare different model types and settings and judge which were better suited to producing underfit, well-fitted and overfit models. And it was used to draft this README. We reviewed and edited the AI-generated content, and we take full responsibility for and ownership of the content of this repository.
