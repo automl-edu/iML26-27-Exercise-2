@@ -1,50 +1,37 @@
 """Models ranging from underfit to overfit.
 
-Extend or replace :func:`get_models` with your own models. They may be of the same class (as in
-this example: three MLPs) or of different classes. For every model you have to be able to argue
-*why* it is underfit, well fit or overfit, e.g. with train/test scores, learning curves or the
-model's capacity relative to the amount of training data.
+Two model classes, each at three capacity levels, are fit on every dataset:
+
+- ``gbm_*``: gradient-boosted trees. Capacity is controlled by the number of trees, tree depth and
+  learning rate: few shallow trees underfit, many deep trees with a large learning rate memorize noise.
+- ``mlp_*``: multilayer perceptrons. Capacity is controlled by width, L2 penalty (``alpha``) and the
+  training length: a tiny, strongly penalized network underfits, a wide, unpenalized network trained
+  for many epochs memorizes the training set.
+
+The "underfit" and "overfit" levels are fixed capacity settings. The "fit" level is *tuned*: its capacity
+(tree depth and number of trees by 3-fold, or the L2 penalty by 5-fold cross-validation) is chosen on
+the training set, so it adapts to the amount of signal in each dataset. The MLP penalty grid reaches
+strong penalties (up to 300) because on low-signal data (diabetes) weaker penalties still left a large
+train/test gap. The labels are hypotheses that are
+checked per dataset with train and test R^2 (see ``scripts/run_experiment.py``): underfit means low train
+*and* test R^2, overfit means train R^2 at or above what the noise level allows and a lower test R^2, "fit"
+means the best test R^2 with a small train/test gap.
 """
 
 from __future__ import annotations
 
 import warnings
 
-import numpy as np
-from sklearn.base import BaseEstimator, RegressorMixin, clone
+from sklearn.base import BaseEstimator
 from sklearn.compose import TransformedTargetRegressor
+from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.model_selection import GridSearchCV
 from sklearn.neural_network import MLPRegressor
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-
-class SubsampledRegressor(RegressorMixin, BaseEstimator):
-    """Fit ``estimator`` on a random subset of ``n_samples`` training points only.
-
-    :param estimator: Unfitted regressor.
-    :param n_samples: Number of training points the estimator actually sees.
-    :param random_state: Seed for drawing the subset.
-
-    After fitting, ``X_fit_`` and ``y_fit_`` hold the subset, so the training error can be computed on
-    the points the model actually saw.
-    """
-
-    def __init__(self, estimator: BaseEstimator, n_samples: int = 20, random_state: int | None = None):
-        self.estimator = estimator
-        self.n_samples = n_samples
-        self.random_state = random_state
-
-    def fit(self, X, y):
-        rng = np.random.default_rng(self.random_state)
-        idx = rng.choice(len(X), size=min(self.n_samples, len(X)), replace=False)
-        self.X_fit_ = X.iloc[idx] if hasattr(X, "iloc") else X[idx]
-        self.y_fit_ = y.iloc[idx] if hasattr(y, "iloc") else y[idx]
-        self.estimator_ = clone(self.estimator).fit(self.X_fit_, self.y_fit_)
-        return self
-
-    def predict(self, X):
-        return self.estimator_.predict(X)
+LEVELS = ("underfit", "fit", "overfit")
 
 
 class _QuietMLPRegressor(MLPRegressor):
@@ -59,38 +46,46 @@ class _QuietMLPRegressor(MLPRegressor):
 def _mlp(**kwargs) -> TransformedTargetRegressor:
     """An MLP with standardized inputs and target."""
     return TransformedTargetRegressor(
-        regressor=make_pipeline(StandardScaler(), _QuietMLPRegressor(**kwargs)),
+        regressor=Pipeline([("scale", StandardScaler()), ("mlp", _QuietMLPRegressor(**kwargs))]),
         transformer=StandardScaler(),
     )
 
 
 def get_models(seed: int = 0) -> dict[str, BaseEstimator]:
-    """Return unfitted models, keyed by a unique name used in result tables.
-
-    - ``mlp_underfit``: a single hidden neuron. The model is (up to the output layer) a ReLU of one
-      linear projection of the inputs, far too little capacity for e.g. the bimodal daily rental pattern.
-    - ``mlp_fit``: a moderately sized MLP with early stopping on a validation split.
-    - ``mlp_overfit``: a large MLP without regularization, trained for many epochs on only 20
-      training points, so it can memorize them.
+    """Return unfitted models, keyed by a unique name ``<class>_<level>``.
 
     :param seed: Random seed passed to every model.
     :return: Mapping from model name to unfitted scikit-learn regressor.
     :rtype: dict[str, BaseEstimator]
     """
     return {
-        "mlp_underfit": _mlp(hidden_layer_sizes=(1,), max_iter=200, random_state=seed),
-        "mlp_fit": _mlp(hidden_layer_sizes=(64, 64), early_stopping=True, max_iter=500, random_state=seed),
-        "mlp_overfit": SubsampledRegressor(
-            # tol=0 and n_iter_no_change=max_iter disable the convergence check, so all epochs run.
-            _mlp(
-                hidden_layer_sizes=(256, 256),
-                alpha=0.0,
-                max_iter=10_000,
-                tol=0.0,
-                n_iter_no_change=10_000,
-                random_state=seed,
-            ),
-            n_samples=20,
+        # 3 stumps with learning rate 0.1: the prediction stays close to the mean, too little capacity.
+        "gbm_underfit": GradientBoostingRegressor(n_estimators=3, max_depth=1, learning_rate=0.1, random_state=seed),
+        # Depth and number of trees chosen by cross-validation (shrinkage 0.05, row subsampling 0.7).
+        "gbm_fit": GridSearchCV(
+            GradientBoostingRegressor(learning_rate=0.05, subsample=0.7, random_state=seed),
+            {"max_depth": [1, 2, 3, 4], "n_estimators": [50, 150, 300]},
+            cv=3,
+        ),
+        # Deep trees and a large learning rate, no subsampling: fits the training noise.
+        "gbm_overfit": GradientBoostingRegressor(
+            n_estimators=1000, max_depth=8, learning_rate=0.3, subsample=1.0, random_state=seed
+        ),
+        # One hidden unit and a very strong L2 penalty: a nearly constant function.
+        "mlp_underfit": _mlp(hidden_layer_sizes=(1,), alpha=100.0, max_iter=1000, random_state=seed),
+        # L2 penalty chosen by 5-fold cross-validation (two hidden layers of 32).
+        "mlp_fit": GridSearchCV(
+            _mlp(hidden_layer_sizes=(32, 32), max_iter=800, random_state=seed),
+            {"regressor__mlp__alpha": [1e-1, 1.0, 10.0, 30.0, 100.0, 300.0]},
+            cv=5,
+        ),
+        # Wide network, no penalty, all epochs run (tol=0 and n_iter_no_change=max_iter disable stopping).
+        "mlp_overfit": _mlp(
+            hidden_layer_sizes=(256, 256),
+            alpha=0.0,
+            max_iter=1500,
+            tol=0.0,
+            n_iter_no_change=1500,
             random_state=seed,
         ),
     }
