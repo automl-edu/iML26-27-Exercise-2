@@ -1,58 +1,41 @@
-"""Smoke tests that run offline on a synthetic dataset."""
-
-from __future__ import annotations
+"""Small offline checks for the split, models, and explanation math."""
 
 import numpy as np
-import pandas as pd
-import pytest
-from sklearn.datasets import make_regression
-from sklearn.linear_model import LinearRegression
+import torch
 
-from iml_feature_effects import (
-    Dataset,
-    EffectProperty,
-    PartialDependence,
-    Roughness,
-    SubsampledRegressor,
-    evaluate,
-)
+from iml_feature_effects.data import sample_by_class, split_rows
+from iml_feature_effects.effects import feature_effects, make_effect_grid, patch_agreement, patch_mask
+from iml_feature_effects.models import make_cnn, make_regressor
 
 
-class _ConstantProperty(EffectProperty):
-    name = "constant"
-
-    def score(self, curve):
-        return 1.0
-
-
-@pytest.fixture
-def dataset() -> Dataset:
-    X, y = make_regression(n_samples=200, n_features=4, noise=0.1, random_state=0)
-    return Dataset(name="synthetic", X=pd.DataFrame(X).add_prefix("x"), y=pd.Series(y))
+def test_splits_keep_classes_and_duplicate_groups():
+    labels = np.repeat(np.arange(10), 20)
+    sample = sample_by_class(labels, 5, seed=42)
+    np.testing.assert_array_equal(np.bincount(labels[sample.ravel()]), [5] * 10)
+    groups = np.repeat(np.arange(20), 2)
+    keep, holdout = split_rows(np.arange(len(groups)), groups, 0.2, seed=42)
+    assert not set(groups[keep]).intersection(groups[holdout])
 
 
-def test_evaluate_returns_one_row_per_dataset_model_and_feature(dataset):
-    models = {"linear": LinearRegression(), "subsampled": SubsampledRegressor(LinearRegression(), n_samples=20)}
-    effect = PartialDependence(resolution=10)
-    scores, curves = evaluate([(dataset, ["x0", "x1"])], models, effect, [_ConstantProperty()])
-    assert len(scores) == len(models) * 2
-    assert set(scores.columns) == {"dataset", "model", "feature", "train_r2", "test_r2", "constant"}
-    assert set(curves.columns) == {"dataset", "model", "feature", "value", "effect"}
+def test_network_output_shapes():
+    assert make_cnn("underfit")(torch.zeros(2, 1, 28, 28)).shape == (2, 10)
+    assert make_cnn("final")(torch.zeros(2, 1, 28, 28)).shape == (2, 10)
+    assert make_regressor(8, "large")(torch.zeros(2, 8)).shape == (2, 1)
 
 
-def test_partial_dependence_of_linear_model_is_linear_and_centered(dataset):
-    model = LinearRegression().fit(dataset.X, dataset.y)
-    curve = PartialDependence(resolution=10).explain(model, dataset.X, "x0")
-    assert len(curve) == 10
-    assert curve["effect"].mean() == pytest.approx(0, abs=1e-8)
-    slope = np.polyfit(curve["value"], curve["effect"], 1)[0]
-    assert slope == pytest.approx(model.coef_[0])
-    assert Roughness().score(curve) == pytest.approx(0, abs=1e-8)
+def test_linear_model_effects():
+    rows = np.arange(1.0, 51.0).reshape(-1, 1)
+    grid = make_effect_grid(rows, 0, "age")
+    pdp, ice, ale = feature_effects(lambda x: 2 * x[:, 0] + 3, rows, grid)
+    np.testing.assert_allclose(pdp, 2 * (grid.pdp_points - grid.pdp_points[0]))
+    np.testing.assert_allclose(ice.mean(axis=1), pdp)
+    np.testing.assert_allclose(ale, 2 * (grid.ale_edges - grid.ale_edges[0]))
 
 
-def test_subsampled_regressor_uses_only_n_samples(dataset):
-    model = SubsampledRegressor(LinearRegression(), n_samples=20, random_state=0).fit(dataset.X, dataset.y)
-    assert model.estimator_.n_features_in_ == dataset.X.shape[1]
-    # A linear model on 20 noisy points of a 4-feature linear problem still fits, but differs from the full fit.
-    full = LinearRegression().fit(dataset.X, dataset.y)
-    assert not np.allclose(model.estimator_.coef_, full.coef_)
+def test_occlusion_patch_geometry_and_similarity():
+    mask = patch_mask()
+    assert mask.sum(dim=(1, 2, 3)).tolist() == [36] * 36
+    assert mask.any(dim=0).all()
+    scores = np.arange(36, dtype=float)
+    assert patch_agreement(scores, scores) == (1.0, 1.0)
+    assert np.isnan(patch_agreement(scores, np.zeros_like(scores))).all()

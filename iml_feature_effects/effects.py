@@ -1,109 +1,110 @@
-"""Feature effect explanations and properties of them.
+"""Feature effects for tabular inputs and images."""
 
-A :class:`FeatureEffect` turns a fitted model into a curve: for each value on a grid of one
-feature, the (average) effect of that feature on the prediction. :class:`PartialDependence` is the
-example. You may add others (ICE, ALE, SHAP dependence, ...).
-
-An :class:`EffectProperty` scores such a curve, e.g. to compare explanations across models of
-different fit. :class:`Roughness` is a minimal example related to *continuity*. Replace or extend it
-with the properties you want to study (consistency, continuity, stability across refits, ...).
-"""
-
-from __future__ import annotations
-
-from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
-from sklearn.base import BaseEstimator
+import torch
 
 
-def feature_grid(x: pd.Series, resolution: int = 30) -> np.ndarray:
-    """Grid of feature values: all unique values if few, otherwise empirical quantiles.
-
-    :param x: Observed values of the feature.
-    :param resolution: Maximum number of grid points.
-    :return: Sorted grid values.
-    :rtype: np.ndarray
-    """
-    unique = np.unique(x)
-    if len(unique) <= resolution:
-        return unique
-    return np.unique(np.quantile(x, np.linspace(0, 1, resolution)))
+PATCH_SIZE = 6
+STARTS = (0, 5, 10, 15, 20, 22)
+PATCHES = [(row, col) for row in STARTS for col in STARTS]
+BASELINES = {"gray": 0.0, "black": -1.0}
 
 
-class FeatureEffect(ABC):
-    """Base class for a method that explains the effect of a single feature on a model's prediction."""
+@dataclass
+class EffectGrid:
+    """Points and rows used to explain one feature on the test set."""
 
-    #: Name under which the effect is reported.
-    name: str
-
-    @abstractmethod
-    def explain(self, model: BaseEstimator, X: pd.DataFrame, feature: str) -> pd.DataFrame:
-        """Compute the effect curve of ``feature``.
-
-        :param model: A fitted model.
-        :param X: Data on which the effect is computed (e.g. the training or test set).
-        :param feature: Name of the column in ``X`` to explain.
-        :return: Columns ``value`` (grid of feature values) and ``effect``.
-        :rtype: pd.DataFrame
-        """
+    label: str
+    column: int
+    observed: np.ndarray
+    pdp_points: np.ndarray
+    ale_edges: np.ndarray
+    bin_index: np.ndarray
 
 
-class PartialDependence(FeatureEffect):
-    """Partial dependence (Friedman, 2001): the mean prediction when ``feature`` is set to each grid value.
-
-    :param resolution: Maximum number of grid points.
-    :param centered: If true, subtract the mean of the curve so curves of different models are comparable.
-    """
-
-    name = "pdp"
-
-    def __init__(self, resolution: int = 30, centered: bool = True):
-        self.resolution = resolution
-        self.centered = centered
-
-    def explain(self, model: BaseEstimator, X: pd.DataFrame, feature: str) -> pd.DataFrame:
-        grid = feature_grid(X[feature], self.resolution)
-        effect = np.empty(len(grid))
-        X_mod = X.copy()
-        for i, value in enumerate(grid):
-            X_mod[feature] = value
-            effect[i] = model.predict(X_mod).mean()
-        if self.centered:
-            effect -= effect.mean()
-        return pd.DataFrame({"value": grid, "effect": effect})
+def make_effect_grid(reference, column, label):
+    observed = reference[:, column]
+    low, high = np.quantile(observed, [0.05, 0.95])
+    measured = np.unique(observed[(observed >= low) & (observed <= high)])
+    pdp_points = measured if len(measured) <= 20 else np.linspace(low, high, 65)
+    edges = np.unique(np.quantile(observed, np.linspace(0, 1, 9)))
+    bins = np.searchsorted(edges, observed, side="right") - 1
+    bins = np.clip(bins, 0, len(edges) - 2)
+    return EffectGrid(label, column, observed, pdp_points, edges, bins)
 
 
-class EffectProperty(ABC):
-    """Base class for a scalar property of a feature effect curve."""
+def feature_effects(predict, reference, grid):
+    # ICE changes one feature in each test row. PDP averages those curves.
+    changed = np.repeat(reference[None, :, :], len(grid.pdp_points), axis=0)
+    changed[:, :, grid.column] = grid.pdp_points[:, None]
+    ice = predict(changed.reshape(-1, reference.shape[1])).reshape(len(grid.pdp_points), -1)
+    ice = ice - ice[0]
 
-    #: Column name under which the score is reported.
-    name: str
+    # ALE averages the local change in each bin, then adds the changes up.
+    lower, upper = reference.copy(), reference.copy()
+    lower[:, grid.column] = grid.ale_edges[grid.bin_index]
+    upper[:, grid.column] = grid.ale_edges[grid.bin_index + 1]
+    changes = predict(upper) - predict(lower)
+    n_bins = len(grid.ale_edges) - 1
+    counts = np.bincount(grid.bin_index, minlength=n_bins)
+    totals = np.bincount(grid.bin_index, weights=changes, minlength=n_bins)
+    averages = np.divide(totals, counts, out=np.zeros_like(totals), where=counts > 0)
+    ale = np.r_[0.0, averages.cumsum()]
+    return ice.mean(axis=1), ice, ale
 
-    @abstractmethod
-    def score(self, curve: pd.DataFrame) -> float:
-        """Score a feature effect curve.
 
-        :param curve: Output of :meth:`FeatureEffect.explain`.
-        :return: The score. Document what higher and lower values mean.
-        :rtype: float
-        """
+def patch_mask():
+    mask = torch.zeros((len(PATCHES), 1, 28, 28), dtype=torch.bool)
+    for i, (row, col) in enumerate(PATCHES):
+        mask[i, 0, row:row + PATCH_SIZE, col:col + PATCH_SIZE] = True
+    return mask
 
 
-class Roughness(EffectProperty):
-    """Mean absolute change in slope between neighbouring grid segments.
+@torch.inference_mode()
+def occlude(model, images, labels):
+    probabilities = model(images).softmax(dim=1)
+    predictions = probabilities.argmax(dim=1)
+    # Quantitative comparisons use the true class. Mistake figures also show the chosen class.
+    targets = torch.stack((labels, predictions), dim=1)
+    scores = probabilities.gather(1, targets)
+    mask = patch_mask()
+    effects = {}
+    for name, fill in BASELINES.items():
+        batches = []
+        # Mask several images at a time to keep memory use low.
+        for start in range(0, len(labels), 6):
+            end = start + 6
+            variants = torch.where(mask[None], fill, images[start:end, None])
+            variants = variants.flatten(0, 1).contiguous(memory_format=torch.channels_last)
+            perturbed = model(variants).softmax(dim=1).reshape(-1, len(PATCHES), 10)
+            target = targets[start:end, None].expand(-1, len(PATCHES), -1)
+            masked_scores = perturbed.gather(2, target)
+            batches.append(scores[start:end, None] - masked_scores)
+        effects[name] = torch.cat(batches).numpy()
+    return {"predictions": predictions.numpy(), "scores": scores.numpy(), **effects}
 
-    Slopes are measured in units of (effect range) / (feature range), so the score is scale-free. It is
-    0 for a straight line; larger values mean a more jagged curve. This is only an example: argue why
-    your properties capture what you want to study, and what they mean for someone using the explanation.
-    """
 
-    name = "roughness"
+def patch_agreement(first, second):
+    first_norm = np.linalg.norm(first)
+    second_norm = np.linalg.norm(second)
+    if min(first_norm, second_norm) <= 1e-6:
+        return np.nan, np.nan
+    cosine = np.dot(first, second) / (first_norm * second_norm)
+    # Seven of the 36 patches make up roughly the top fifth.
+    top_first = set(np.argsort(-np.abs(first), kind="stable")[:7])
+    top_second = set(np.argsort(-np.abs(second), kind="stable")[:7])
+    overlap = len(top_first & top_second) / len(top_first | top_second)
+    return float(np.clip(cosine, -1, 1)), overlap
 
-    def score(self, curve: pd.DataFrame) -> float:
-        value, effect = curve["value"].to_numpy(float), curve["effect"].to_numpy(float)
-        if len(effect) < 3 or np.ptp(effect) == 0:
-            return 0.0
-        slopes = np.diff(effect / np.ptp(effect)) / np.diff(value / np.ptp(value))
-        return float(np.abs(np.diff(slopes)).mean())
+
+def occlusion_image(scores):
+    # Each pixel shows the mean effect of all patches covering it.
+    heat = np.zeros((28, 28))
+    count = np.zeros_like(heat)
+    for (row, col), score in zip(PATCHES, scores):
+        rows, cols = slice(row, row + PATCH_SIZE), slice(col, col + PATCH_SIZE)
+        heat[rows, cols] += score
+        count[rows, cols] += 1
+    return heat / count

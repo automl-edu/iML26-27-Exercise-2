@@ -1,0 +1,3 @@
+dataset,seed,kind,image_id,true_class,best_prediction,final_prediction,final_confidence,best_true_probability,final_true_probability,best_final_gray_cosine
+MNIST,42,correct,5784,9,9,9,0.9989428,0.998458,0.9989428,0.9890611171722412
+MNIST,42,mistake,7121,8,9,9,0.944158,0.05631323,0.049752064,0.9989375472068787
