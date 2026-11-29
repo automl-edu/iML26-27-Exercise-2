@@ -21,6 +21,11 @@ dist/
 data/*
 !data/.gitkeep
 
-# Experiment results (scripts/run_experiment.py)
+# Experiment results (scripts/run_experiment.py): plots and small tables are committed,
+# the large curve dumps can be regenerated.
 results/*
 !results/.gitkeep
+!results/*.png
+!results/fit.csv
+!results/scores.csv
+!results/summary.csv
