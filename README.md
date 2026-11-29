@@ -134,4 +134,4 @@ is executed again.
 > **Fill in the brackets so that this matches what was actually done. This statement is mandatory and must be
 > accurate. It is written in the first person, as the course template does.**
 
-I used Claude (Anthropic) to compare candidate datasets and select suitable ones for the analysis. Also, to compare different model types and settings and judge which were better suited to producing underfit, well-fitted and overfit models. And it was used to draft this README. I reviewed and edited the AI-generated content, and I take full responsibility for and ownership of the content of this repository.
+We used Claude (Anthropic) to compare candidate datasets and select suitable ones for the analysis. Also, to compare different model types and settings and judge which were better suited to producing underfit, well-fitted and overfit models. And it was used to draft this README. We reviewed and edited the AI-generated content, and we take full responsibility for and ownership of the content of this repository.
