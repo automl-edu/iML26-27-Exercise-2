@@ -1,96 +1,64 @@
-"""Models ranging from underfit to overfit.
+"""k-nearest-neighbour models from underfit to overfit.
 
-Extend or replace :func:`get_models` with your own models. They may be of the same class (as in
-this example: three MLPs) or of different classes. For every model you have to be able to argue
-*why* it is underfit, well fit or overfit, e.g. with train/test scores, learning curves or the
-model's capacity relative to the amount of training data.
+We use one model class, k-NN regression, and control its fit with a single, interpretable knob: the
+number of neighbours k. A prediction is the average target of the k most similar training rows.
+
+- **Large k** averages over a big part of the data, so every prediction is pulled towards the global
+  mean: the model is too simple (high bias), train and test R² are both low.
+- **k = 1** copies the target of the single nearest training row, noise included: train R² is (close
+  to) 1 but test R² drops (high variance).
+- In between, k is chosen by 5-fold cross-validation on the training data only.
+
+The effective number of parameters of k-NN is roughly n / k (Hastie, Tibshirani & Friedman, 2009,
+Sec. 2.3.2 and 7.6), so k directly sets the capacity relative to the amount of data.
 """
 
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
-from sklearn.base import BaseEstimator, RegressorMixin, clone
-from sklearn.compose import TransformedTargetRegressor
-from sklearn.exceptions import ConvergenceWarning
-from sklearn.neural_network import MLPRegressor
-from sklearn.pipeline import make_pipeline
+import pandas as pd
+from sklearn.base import BaseEstimator
+from sklearn.model_selection import KFold, cross_val_score
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+#: Candidate numbers of neighbours, from most complex (k = 1) to simplest.
+K_GRID = [1, 2, 3, 5, 8, 13, 20, 30, 50, 100, 200, 500]
 
-class SubsampledRegressor(RegressorMixin, BaseEstimator):
-    """Fit ``estimator`` on a random subset of ``n_samples`` training points only.
+#: The underfit model averages over this fraction of the training set.
+UNDERFIT_FRACTION = 0.1
 
-    :param estimator: Unfitted regressor.
-    :param n_samples: Number of training points the estimator actually sees.
-    :param random_state: Seed for drawing the subset.
 
-    After fitting, ``X_fit_`` and ``y_fit_`` hold the subset, so the training error can be computed on
-    the points the model actually saw.
+def knn(k: int) -> Pipeline:
+    """k-NN regression on standardized features (otherwise the feature with the largest scale decides
+    who counts as a neighbour)."""
+    return Pipeline([("scale", StandardScaler()), ("knn", KNeighborsRegressor(n_neighbors=k, n_jobs=-1))])
+
+
+def select_k(X: pd.DataFrame, y: pd.Series, k_grid: list[int] = K_GRID, cv: int = 5, seed: int = 0) -> pd.DataFrame:
+    """Cross-validated R² of k-NN for every k in ``k_grid``, computed on the training data only.
+
+    :return: Columns ``k`` and ``cv_r2``, one row per k.
+    :rtype: pd.DataFrame
     """
-
-    def __init__(self, estimator: BaseEstimator, n_samples: int = 20, random_state: int | None = None):
-        self.estimator = estimator
-        self.n_samples = n_samples
-        self.random_state = random_state
-
-    def fit(self, X, y):
-        rng = np.random.default_rng(self.random_state)
-        idx = rng.choice(len(X), size=min(self.n_samples, len(X)), replace=False)
-        self.X_fit_ = X.iloc[idx] if hasattr(X, "iloc") else X[idx]
-        self.y_fit_ = y.iloc[idx] if hasattr(y, "iloc") else y[idx]
-        self.estimator_ = clone(self.estimator).fit(self.X_fit_, self.y_fit_)
-        return self
-
-    def predict(self, X):
-        return self.estimator_.predict(X)
+    folds = KFold(cv, shuffle=True, random_state=seed)
+    rows = [{"k": k, "cv_r2": cross_val_score(knn(k), X, y, cv=folds, scoring="r2").mean()} for k in k_grid]
+    return pd.DataFrame(rows)
 
 
-class _QuietMLPRegressor(MLPRegressor):
-    """:class:`MLPRegressor` that does not warn when it stops at ``max_iter`` (intended here)."""
+def fit_levels(n_train: int, cv_table: pd.DataFrame) -> dict[str, int]:
+    """The three models we explain: underfit, well fit and overfit, as numbers of neighbours.
 
-    def fit(self, X, y):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", category=ConvergenceWarning)
-            return super().fit(X, y)
-
-
-def _mlp(**kwargs) -> TransformedTargetRegressor:
-    """An MLP with standardized inputs and target."""
-    return TransformedTargetRegressor(
-        regressor=make_pipeline(StandardScaler(), _QuietMLPRegressor(**kwargs)),
-        transformer=StandardScaler(),
-    )
-
-
-def get_models(seed: int = 0) -> dict[str, BaseEstimator]:
-    """Return unfitted models, keyed by a unique name used in result tables.
-
-    - ``mlp_underfit``: a single hidden neuron. The model is (up to the output layer) a ReLU of one
-      linear projection of the inputs, far too little capacity for e.g. the bimodal daily rental pattern.
-    - ``mlp_fit``: a moderately sized MLP with early stopping on a validation split.
-    - ``mlp_overfit``: a large MLP without regularization, trained for many epochs on only 20
-      training points, so it can memorize them.
-
-    :param seed: Random seed passed to every model.
-    :return: Mapping from model name to unfitted scikit-learn regressor.
-    :rtype: dict[str, BaseEstimator]
+    :param n_train: Number of training rows.
+    :param cv_table: Output of :func:`select_k`.
+    :return: Mapping ``{"underfit": k, "fit": k, "overfit": 1}``.
+    :rtype: dict[str, int]
     """
-    return {
-        "mlp_underfit": _mlp(hidden_layer_sizes=(1,), max_iter=200, random_state=seed),
-        "mlp_fit": _mlp(hidden_layer_sizes=(64, 64), early_stopping=True, max_iter=500, random_state=seed),
-        "mlp_overfit": SubsampledRegressor(
-            # tol=0 and n_iter_no_change=max_iter disable the convergence check, so all epochs run.
-            _mlp(
-                hidden_layer_sizes=(256, 256),
-                alpha=0.0,
-                max_iter=10_000,
-                tol=0.0,
-                n_iter_no_change=10_000,
-                random_state=seed,
-            ),
-            n_samples=20,
-            random_state=seed,
-        ),
-    }
+    best = int(cv_table.loc[cv_table["cv_r2"].idxmax(), "k"])
+    return {"underfit": int(np.round(UNDERFIT_FRACTION * n_train)), "fit": best, "overfit": 1}
+
+
+def get_models(ks: list[int]) -> dict[str, BaseEstimator]:
+    """Unfitted k-NN models keyed by ``"k=<k>"``, sorted from simplest (largest k) to most complex."""
+    return {f"k={k}": knn(k) for k in sorted(set(ks), reverse=True)}
