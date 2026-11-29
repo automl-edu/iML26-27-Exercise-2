@@ -24,3 +24,27 @@ data/*
 # Experiment results (scripts/run_experiment.py)
 results/*
 !results/.gitkeep
+
+# LaTeX
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+
+# Pngs
+*.png
+
+# Keep pdfs
+!*.pdf

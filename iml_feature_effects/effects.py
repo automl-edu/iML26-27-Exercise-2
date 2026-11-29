@@ -199,15 +199,14 @@ class Roughness(EffectProperty):
         return float(np.abs(np.diff(slopes)).mean())
 
 
-class TotalVariation(EffectProperty):
-    """Sum of absolute changes in effect between neighbouring grid points.
+class NormalizedTotalVariation(EffectProperty):
+    """Scale-free total variation divided by the curve's own peak-to-peak range.
 
-    Measured in the units of the model prediction. It is 0 for a completely flat curve (typical for
-    underfit models); larger values indicate stronger overall vertical movement or frequent step-like
-    jumps (typical for overfit tree/MLP models).
+    Defined as ``sum(|diff(effect)|) / ptp(effect)``. It is 0 for a completely flat curve,
+    1.0 for any strictly monotonic curve, and larger than 1.0 when a curve oscillates up and down.
     """
 
-    name = "total_variation"
+    name = "norm_total_variation"
 
     def score(self, curve: pd.DataFrame) -> float:
         if "curve_id" in curve.columns:
@@ -218,9 +217,11 @@ class TotalVariation(EffectProperty):
     @staticmethod
     def _score_curve(curve: pd.DataFrame) -> float:
         effect = curve["effect"].to_numpy(float)
-        if len(effect) < 2:
+        effect_range = float(np.ptp(effect))
+        if len(effect) < 2 or effect_range == 0.0:
             return 0.0
-        return float(np.abs(np.diff(effect)).sum())
+        total_var = float(np.abs(np.diff(effect)).sum())
+        return total_var / effect_range
 
 
 class NonMonotonicity(EffectProperty):
@@ -251,18 +252,21 @@ class NonMonotonicity(EffectProperty):
         return float(1.0 - net_change / total_var)
 
 
-class ICESpread(EffectProperty):
-    """Mean standard deviation across individual ICE curves at each grid point.
+class NormalizedICESpread(EffectProperty):
+    """Scale-free interaction ratio in ``[0, 1]`` based on variance decomposition of ICE curves.
 
-    Measured in the units of the model prediction. It is 0 when all individual curves follow the
-    exact same trajectory (no feature interactions, or single-curve methods like PDP/ALE); larger
-    values indicate stronger heterogeneity and feature interactions across instances.
+    Computes ``sqrt(mean_grid(var_instances(effect)) / total_var(effect))``. It is 0 when all
+    individual curves follow the exact same trajectory (no interactions, or single-curve methods
+    like PDP/ALE), and approaches 1 when individual effects cancel out to a flat average curve.
     """
 
-    name = "ice_spread"
+    name = "norm_ice_spread"
 
     def score(self, curve: pd.DataFrame) -> float:
         if curve.empty:
             return 0.0
-        per_grid_std = curve.groupby("value", sort=False)["effect"].std(ddof=0)
-        return float(per_grid_std.mean())
+        total_var = float(curve["effect"].var(ddof=0))
+        if total_var == 0.0:
+            return 0.0
+        mean_grid_var = float(curve.groupby("value", sort=False)["effect"].var(ddof=0).mean())
+        return float(np.sqrt(np.clip(mean_grid_var / total_var, 0.0, 1.0)))

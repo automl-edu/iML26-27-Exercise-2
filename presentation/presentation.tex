@@ -1,0 +1,240 @@
+% !TEX program = pdflatex
+% !TEX encoding = UTF-8
+\documentclass[aspectratio=169, 11pt]{beamer}
+
+% Language & Encoding
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+% Minimalist Base Theme
+\usetheme{default}
+\usecolortheme{default}
+
+% Color Palette
+\definecolor{PrimaryColor}{HTML}{1E293B}   % Dark Slate
+\definecolor{AccentColor}{HTML}{2563EB}    % Crisp Blue
+\definecolor{TextColor}{HTML}{334155}      % Charcoal for body text
+\definecolor{LightBg}{HTML}{F8FAFC}        % Light Gray for blocks
+
+\setbeamercolor{normal text}{fg=TextColor}
+\setbeamercolor{title}{fg=PrimaryColor}
+\setbeamercolor{subtitle}{fg=AccentColor}
+\setbeamercolor{frametitle}{fg=PrimaryColor}
+\setbeamercolor{structure}{fg=AccentColor}
+\setbeamercolor{block title}{fg=PrimaryColor, bg=LightBg}
+\setbeamercolor{block body}{fg=TextColor, bg=LightBg}
+
+% Typography & Spacing
+\renewcommand{\familydefault}{\sfdefault}
+\setbeamerfont{title}{size=\LARGE, series=\bfseries}
+\setbeamerfont{frametitle}{size=\Large, series=\bfseries}
+\setbeamerfont{block title}{series=\bfseries}
+
+% Hide navigation symbols & add subtle slide number bottom-right
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{footline}{
+  \hfill
+  \usebeamercolor[fg]{page number in head/foot}
+  \usebeamerfont{page number in head/foot}
+  \insertframenumber\,/\,\inserttotalframenumber
+  \hspace*{0.6cm}\vspace*{0.4cm}
+}
+
+% Metadata
+\title{Interpretable Machine Learning: Feature Effects}
+\subtitle{Exercise 2}
+\author{Jan Schüler, Kevin Birner}
+\institute{Leibniz Universität Hannover}
+\date{}
+
+\begin{document}
+
+% --- Title Slide ---
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% --- Slide 1: Datasets ---
+\begin{frame}{Datasets}
+  We decided to use datasets containing lawmaking, crime and housing statistics.
+  \vspace{0.5em}
+  \begin{itemize}
+    \item \textbf{Supreme Court decisions:}
+    \begin{itemize}
+        \item Interesting dataset containing court decisions.
+        \item Target: Media Exposure of the decisions.
+    \end{itemize}
+    \item \textbf{Us Crime statistics:}
+    \begin{itemize}
+        \item Crime statistics can show systemic discrimination.
+        \item Target: Violent Crimes per population of 100.000.
+    \end{itemize}
+    \item \textbf{California Housing Prices:}
+    \begin{itemize}
+        \item Easy to understand dataset.
+        \item Target: Housing costs in California.
+    \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% --- Slide 2: R2 ---
+\begin{frame}{Evaluation Results}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/r2_train_vs_test_clean.png}
+    \end{center}
+\end{frame}
+
+% --- Slide 4: Metrics ---
+\begin{frame}{Quantitative Evaluation Metrics: Roughness}
+    \begin{equation*}
+    s_k = \frac{(y_{k+1} - y_k) / \Delta y}{(x_{k+1} - x_k) / \Delta x}, \qquad
+    \text{Roughness} = \frac{1}{K - 2} \sum_{k=1}^{K-2} \left| s_{k+1} - s_k \right|
+    \end{equation*}
+    \begin{itemize}
+        \item left term: normalization
+        \item right term: mean absolute change in slope between neighbouring grid segments
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quantitative Evaluation Metrics: Normalized Total Variation}
+    \begin{equation*}
+    \text{NormTV} = \frac{\sum_{k=1}^{K-1} |y_{k+1} - y_k|}{\max_k y_k - \min_k y_k}
+    \end{equation*}
+    \begin{itemize}
+        \item total variation divided by the curve's own peak-to-peak range
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quantitative Evaluation Metrics: Non-Monotonicity}
+    \begin{equation*}
+    \text{NonMonotonicity} = 1 - \frac{|y_K - y_1|}{\sum_{k=1}^{K-1} |y_{k+1} - y_k|}
+    \end{equation*}
+    \begin{itemize}
+        \item measure of how much vertical movement opposes the net endpoint trend
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quantitative Evaluation Metrics: Normalized ICE Spread}
+    \begin{equation*}
+    \text{NormICESpread} = \sqrt{
+        \frac{\frac{1}{K} \sum_{k=1}^{K} \frac{1}{N} \sum_{i=1}^{N} (y_{i,k} - \bar{y}_{\cdot, k})^2}
+            {\frac{1}{NK} \sum_{i=1}^{N} \sum_{k=1}^{K} (y_{i,k} - \bar{y})^2}
+    }
+    \end{equation*}
+    \begin{itemize}
+        \item only works on ICE curves
+        \item mean variance of ICE curves 
+    \end{itemize}
+\end{frame}
+
+% --- Slide 5: Supreme Court Example ---
+\begin{frame}{Supreme Court Example}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/effects_supreme_court_decisions_Liberal_1.png}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Supreme Court Takeaways}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Left Column}
+      \begin{itemize}
+        \item Binary features.
+        \item High ICE spread and high feature interaction.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Key Insight}
+        PDP suggests flat interaction, but ICE lines contradict this. Metrics are not usable with just binary features.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --- Slide 6: Us Crime Example ---
+\begin{frame}{Us Crime Example}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/effects_us_crime_population.png}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Us Crime Example}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/metrics_us_crime_population.png}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Us Crime Takeaways}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Left Column}
+      \begin{itemize}
+        \item Metrics on ALE show high Roughness, Non-Monoticity and Variation
+        \item PDP and ALE curves are rather different
+        \item In Reality: population alone doesnt explain criminality, other feature interactions seem to play a more important role.
+        \item Correlations distort den naiv mean (PDP vs ALE). Big citys have structurally other values that small citys.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Key Insight}
+        The difference between ALE and PDP curves aswell as the computed metrics show that features could be correlated.
+        ALE metrics "detect" overfitting (this dataset).
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --- Slide 7: California Housing Example ---
+\begin{frame}{California Housing Example}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/effects_california_housing_households.png}
+    \end{center}
+\end{frame}
+
+\begin{frame}{California Housing Example}
+    \begin{center}
+    \includegraphics[width=0.95\linewidth, height=0.75\textheight, keepaspectratio]{imgs/metrics_california_housing_households.png}
+    \end{center}
+\end{frame}
+
+\begin{frame}{California Housing Takeaways}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Left Column}
+      \begin{itemize}
+        \item Relativly low ICE spread
+        \item Metrics shown are least interpretable with this dataset.
+        \item In Reality: House values seem to drasticly rise with number of households (in a neighborhood), but at a certain point seem to rise seems to flatten (Urban vs suburban).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Key Insight}
+        Shows that you shouldnt rely on only explanatory metrics but if possible always look at the data.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --- Slide 8: General Takeaways ---
+\begin{frame}{General Takeaways}
+    \begin{itemize}
+        \item Difference between PDP and ALE is good indicator could be used as a metric.
+        \item Often a look at the plots of the feature effects shows more than just simple metrics.
+    \end{itemize}
+\end{frame}
+
+% --- Slide end: Closing ---
+\begin{frame}[plain]
+  \centering
+  \vspace{2em}
+  {\LARGE\bfseries\color{PrimaryColor} Thank You for Your Attention}\\[1em]
+  {\color{AccentColor} Questions \& Discussion}
+\end{frame}
+
+\end{document}
