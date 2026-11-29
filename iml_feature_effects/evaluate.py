@@ -7,10 +7,38 @@ from collections.abc import Iterable
 import pandas as pd
 from sklearn.base import BaseEstimator, clone
 from sklearn.metrics import r2_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import KFold, cross_validate, train_test_split
 
 from iml_feature_effects.data import Dataset
 from iml_feature_effects.effects import EffectProperty, FeatureEffect
+from iml_feature_effects.models import make_tree
+
+
+def evaluate_tree_depths(
+    dataset: Dataset,
+    depths: Iterable[int | None] = (1, 2, 4, 6, 10, 16, None),
+    *,
+    encode_diamonds_categories: bool = False,
+    seed: int = 0,
+    test_size: float = 0.25,
+) -> pd.DataFrame:
+    """Return training and validation R² for each depth and fold of the development set."""
+    X_dev, _, y_dev, _ = train_test_split(
+        dataset.X, dataset.y, test_size=test_size, random_state=seed
+    )
+    folds = list(KFold(n_splits=5, shuffle=True, random_state=seed).split(X_dev))
+    rows = []
+    for depth in depths:
+        tree = make_tree(depth, encode_diamonds_categories=encode_diamonds_categories, seed=seed)
+        scores = cross_validate(
+            tree, X_dev, y_dev, cv=folds, scoring="r2", return_train_score=True, error_score="raise"
+        )
+        for fold, (train_r2, validation_r2) in enumerate(
+            zip(scores["train_score"], scores["test_score"], strict=True), start=1
+        ):
+            rows.append((dataset.name, depth, fold, train_r2, validation_r2))
+    result = pd.DataFrame(rows, columns=["dataset", "max_depth", "fold", "train_r2", "validation_r2"])
+    return result.astype({"max_depth": "Int64"})
 
 
 def evaluate(

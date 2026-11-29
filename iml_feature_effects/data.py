@@ -1,9 +1,4 @@
-"""Dataset loading.
-
-Every dataset is returned as a :class:`Dataset` with numeric, imputed features so that all
-models in :mod:`iml_feature_effects.models` can be fit on it directly. Add further loaders
-(e.g. other OpenML or Kaggle datasets) following the pattern of :func:`load_bike_sharing`.
-"""
+"""Load tabular regression datasets and separate predictors from targets."""
 
 from __future__ import annotations
 
@@ -14,15 +9,16 @@ import pandas as pd
 from sklearn.datasets import fetch_openml
 
 # OpenML downloads are cached here, relative to the current working directory.
+# The local CSV loaders also read from this directory by default.
 DATA_HOME = Path("data")
 
 
 @dataclass(frozen=True)
 class Dataset:
-    """A preprocessed tabular regression dataset.
+    """A tabular regression dataset.
 
     :param name: Human-readable dataset name, used in result tables and plots.
-    :param X: Numeric feature matrix without missing values.
+    :param X: (Numeric) Feature matrix without missing values, which may include categorical columns.
     :param y: Target vector.
     """
 
@@ -51,3 +47,17 @@ def load_bike_sharing(data_home: str | Path = DATA_HOME) -> Dataset:
     X = pd.get_dummies(bunch.data, drop_first=True, dtype=float)
     y = bunch.target.astype(float).rename("count")
     return Dataset(name="bike_sharing", X=X.astype(float), y=y)
+
+
+def load_diamonds(data_home: str | Path = DATA_HOME) -> Dataset:
+    """Load local diamond prices, preserving categorical and numeric predictors."""
+    data = pd.read_csv(Path(data_home) / "diamonds.csv")
+    target = data.pop("price")
+    return Dataset(name="diamonds", X=data, y=target)
+
+
+def load_white_wine_quality(data_home: str | Path = DATA_HOME) -> Dataset:
+    """Load local white wine measurements and tasting scores."""
+    data = pd.read_csv(Path(data_home) / "winequality-white.csv", sep=";")
+    target = data.pop("quality")
+    return Dataset(name="white_wine_quality", X=data, y=target)

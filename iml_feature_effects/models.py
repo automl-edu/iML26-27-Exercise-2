@@ -12,11 +12,12 @@ import warnings
 
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin, clone
-from sklearn.compose import TransformedTargetRegressor
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.tree import DecisionTreeRegressor
 
 
 class SubsampledRegressor(RegressorMixin, BaseEstimator):
@@ -94,3 +95,22 @@ def get_models(seed: int = 0) -> dict[str, BaseEstimator]:
             random_state=seed,
         ),
     }
+
+
+def make_tree(
+    max_depth: int | None,
+    *,
+    encode_diamonds_categories: bool = False,
+    seed: int = 0,
+) -> BaseEstimator:
+    """Return an unfitted regression tree, with optional Diamonds preprocessing."""
+    tree = DecisionTreeRegressor(max_depth=max_depth, random_state=seed)
+    if not encode_diamonds_categories:
+        return tree
+
+    # Fit the encoder inside each training fold and keep all numeric predictors.
+    preprocess = ColumnTransformer(
+        [("categories", OneHotEncoder(handle_unknown="ignore"), ["cut", "color", "clarity"])],
+        remainder="passthrough",
+    )
+    return make_pipeline(preprocess, tree)
