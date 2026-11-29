@@ -26,27 +26,6 @@ the deadline it should describe your approach, how to reproduce your results, an
 Prepare a **5-minute presentation** of your datasets, models, and findings. Commit it as
 [`presentation/presentation.pdf`](presentation/).
 
-## Setup
-
-The repository is an installable Python package. We recommend [uv](https://docs.astral.sh/uv/):
-
-```bash
-uv sync --extra dev
-uv run pytest
-uv run python scripts/run_experiment.py
-```
-
-With plain pip:
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-The first run downloads the Bike Sharing dataset from OpenML and caches it in `data/` (relative to
-the directory you run from). It is only there to show the pipeline: pick datasets **you** find
-interesting.
-
 ## Repository structure
 
 ```
