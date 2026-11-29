@@ -1,0 +1,4 @@
+dataset,seed,checkpoint,epoch,train_loss,train_accuracy,validation_loss,validation_accuracy,test_loss,test_accuracy
+FashionMNIST,17,underfit,2,2.3263626384735105,0.1,2.327813034057617,0.1,2.3269253997802735,0.1
+FashionMNIST,17,best_validation,32,0.39959040433168413,0.84875,0.634272403717041,0.75,0.6604801330566407,0.77
+FashionMNIST,17,final,80,0.1218546199798584,0.96625,0.791629409790039,0.765,0.7273806095123291,0.791

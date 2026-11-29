@@ -1,32 +1,27 @@
 [build-system]
-requires      = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [project]
-name            = "iml-feature-effects"
-version         = "0.1.0"
-description     = "iML 26/27 Exercise 2: feature effect explanations from underfit to overfit models"
-readme          = "README.md"
+name = "iml-feature-effects"
+version = "0.1.0"
+description = "iML Exercise 2: feature effects across neural-network fit levels"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "numpy>=1.26",
-    "pandas>=2.0",
-    "scikit-learn>=1.4",
-    "matplotlib>=3.8",
+    "torch>=2.4,<3",
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<4",
+    "scikit-learn>=1.5,<2",
+    "matplotlib>=3.9,<4",
+    "xlrd>=2,<3",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0",
-]
+dev = ["pytest>=8,<10"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["iml_feature_effects"]
+[tool.setuptools.packages.find]
+include = ["iml_feature_effects*"]
 
-# Recommended (not enforced) code style, see README.md.
-[tool.ruff]
-target-version = "py310"
-line-length    = 120
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
