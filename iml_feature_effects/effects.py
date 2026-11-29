@@ -5,8 +5,8 @@ feature, the (average) effect of that feature on the prediction. :class:`Partial
 example. You may add others (ICE, ALE, SHAP dependence, ...).
 
 An :class:`EffectProperty` scores such a curve, e.g. to compare explanations across models of
-different fit. :class:`Roughness` is a minimal example related to *continuity*. Replace or extend it
-with the properties you want to study (consistency, continuity, stability across refits, ...).
+different fit. :class:`EffectRange` measures how strong a feature appears and :class:`Roughness` how
+much its curve bends.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ class PartialDependence(FeatureEffect):
         X_mod = X.copy()
         for i, value in enumerate(grid):
             X_mod[feature] = value
-            effect[i] = model.predict(X_mod).mean()
+            effect[i] = model.predict_proba(X_mod)[:, 1].mean()
         if self.centered:
             effect -= effect.mean()
         return pd.DataFrame({"value": grid, "effect": effect})
@@ -91,12 +91,25 @@ class EffectProperty(ABC):
         """
 
 
+class EffectRange(EffectProperty):
+    """Highest minus lowest value of the curve: how strong the feature appears.
+
+    0 means a flat curve, i.e. the model says the feature has no effect on average. It ignores the shape
+    of the curve, so two curves with opposite directions can have the same range.
+    """
+
+    name = "effect_range"
+
+    def score(self, curve: pd.DataFrame) -> float:
+        return float(np.ptp(curve["effect"]))
+
+
 class Roughness(EffectProperty):
     """Mean absolute change in slope between neighbouring grid segments.
 
     Slopes are measured in units of (effect range) / (feature range), so the score is scale-free. It is
-    0 for a straight line; larger values mean a more jagged curve. This is only an example: argue why
-    your properties capture what you want to study, and what they mean for someone using the explanation.
+    0 for a straight or exactly flat curve; larger values mean a more bent or jagged curve. Because it is
+    divided by the effect range, tiny wiggles of a nearly flat curve count as much as large ones.
     """
 
     name = "roughness"

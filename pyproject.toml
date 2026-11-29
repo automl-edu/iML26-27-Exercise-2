@@ -13,15 +13,19 @@ dependencies = [
     "pandas>=2.0",
     "scikit-learn>=1.4",
     "matplotlib>=3.8",
+    "kagglehub>=1.0.2",
+    "seaborn>=0.13.2",
+    "tqdm>=4.70.1",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["iml_feature_effects"]
+packages = ["iml_feature_effects", "plots"]
 
 # Recommended (not enforced) code style, see README.md.
 [tool.ruff]

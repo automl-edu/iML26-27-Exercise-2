@@ -1,83 +1,78 @@
 # iML 26/27 – Exercise 2: Feature Effects from Underfit to Overfit
 
-Template repository for the bonus task. **Fork this repository**, replace the example with your own
-work, add the PDF of your presentation, and submit by opening a merge request to this repository
-(see [Submission](#submission)). **You are expected to rewrite this README as well**: by
-the deadline it should describe your approach, how to reproduce your results, and contain your own
-[AI statement](#ai-statement).
-
-> **Deadline: Sunday, November 29th, 2026, 23:59.** Your code and presentation must be submitted by then.
+**Question:** how do partial dependence (PD) explanations change when a model goes from underfit to overfit, and
+when would relying on them be misled?
 
 ## Task
 
-1. **Datasets.** Select 2–3 datasets that you find interesting to understand (e.g. from
-   [OpenML](https://www.openml.org/), [Kaggle](https://www.kaggle.com/datasets), …).
-2. **Models from underfit to overfit.** On each dataset, fit models (of the same or of different
-   classes) that range from underfit to overfit. You need to be able to argue *why* each model is
-   underfit or overfit, e.g. with train/test performance, learning curves, or its capacity relative
-   to the amount of data.
-3. **Feature effects.** Analyze how feature effect explanations (e.g. PDP, ICE, ALE, …) change with
-   respect to the fit of the model. You may focus on consistency, continuity, or something else.
-4. **What does that mean in reality?** Interpret your findings: what would someone who relies on
-   these explanations conclude about the data, and when would they be misled?
+1. **Datasets.** Three binary classification problems:
 
-### Presentation
+   | Dataset         | Samples | Predicted outcome          | Explained features                              |
+   |-----------------|--------:|----------------------------|-------------------------------------------------|
+   | Parole violators |     675 | parole violation           | `age`, `time.served`, `max.sentence`            |
+   | Heart failure   |     299 | death during follow-up     | `ejection_fraction`, `serum_creatinine`, `age`  |
+   | German credit   |    1000 | bad credit risk            | `duration`, `credit_amount`, `age`              |
 
-Prepare a **5-minute presentation** of your datasets, models, and findings. Commit it as
-[`presentation/presentation.pdf`](presentation/).
+2. **Models from underfit to overfit.** The same multi-layer perceptron on every dataset, where only the L2 penalty
+   `alpha` changes. Under- and overfitting are argued with train and validation log loss from cross-validation.
+3. **Feature effects.** Centered PD curves on the test set, compared across `alpha` visually and by their effect
+   range and roughness.
+
+The 5-minute presentation is in [`presentation/presentation.pdf`](presentation/).
+
+## Results
+
+- **Underfit models hide effects.** With strong regularization the PD curves shrink and then become flat, so a
+  relevant feature looks irrelevant.
+- **Overfit models can look convincing.** On heart failure and German credit their curves are smooth and plausible,
+  although their validation loss is far worse than that of a constant model.
+- **Similarly good models can disagree.** On parole violators, the well-fit models show different shapes and even
+  directions for the same feature.
+
+A PD curve should therefore only be read together with the model's train and validation loss.
 
 ## Setup
 
-The repository is an installable Python package. We recommend [uv](https://docs.astral.sh/uv/):
+The repository is an installable Python package. Install and test it with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync --extra dev
 uv run pytest
-uv run python scripts/run_experiment.py
 ```
 
-With plain pip:
+Reproduce all results (run from the repository root):
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+uv run python scripts/select_models.py        # cross-validation, takes several minutes
+uv run python plots/plot_model_selection.py   # loss vs. alpha
+uv run python scripts/run_experiment.py       # models, PD curves and all other figures
 ```
 
-The first run downloads the Bike Sharing dataset from OpenML and caches it in `data/` (relative to
-the directory you run from). It is only there to show the pipeline: pick datasets **you** find
-interesting.
+The first run downloads the Heart Failure and German Credit datasets from OpenML and caches them in `data/`
+(relative to the directory you run from, so run all commands from the repository root). The parole data is already
+in `data/kaggle/`.
 
 ## Repository structure
 
 ```
-iml_feature_effects/
-├── data.py        # Dataset container + load_bike_sharing(); add your own datasets here
-├── models.py      # get_models(): models from underfit to overfit (example: three MLPs)
-├── effects.py     # FeatureEffect + PartialDependence, EffectProperty + Roughness (examples)
-└── evaluate.py    # evaluate(): fits all models, reports train/test R², computes effects
+iml_feature_effects/        # installable package
+├── data.py                 # Dataset container and loaders (parole violators, heart failure, German credit)
+├── models.py               # one MLP per L2 strength alpha (ALPHA_GRID)
+├── effects.py              # partial dependence; effect range and roughness of a curve
+├── evaluate.py             # test split, cross-validation, fitting and scoring of the models
+└── groups.py               # alpha ranges that label models as overfit, fit or underfit (FIT_RANGES)
 scripts/
-└── run_experiment.py   # writes results/scores.csv, results/curves.csv, results/effects_<dataset>.png
-tests/                  # pytest tests
-presentation/           # put presentation.pdf here
+├── select_models.py        # cross-validates all models -> results/cv_scores.csv
+└── run_experiment.py       # fits all models -> results/scores.csv, curves.csv and the figures below
+plots/
+├── plot_model_selection.py # train/validation log loss vs. alpha -> results/model_selection.png
+├── plot_curves.py          # PD curves per fit group -> results/effects_<dataset>.png
+└── plot_properties.py      # effect range and roughness vs. alpha -> results/properties.png
+data/kaggle/parole.csv      # parole data; the other two datasets are downloaded from OpenML
+results/                    # generated by the scripts, not tracked by git
+tests/                      # pytest tests
+presentation/               # presentation.pdf
 ```
-
-The repository runs end to end on a minimal example: three MLPs on the hourly Bike Sharing data,
-explained with centered partial dependence plots for `hour`, `temp` and `humidity`:
-
-| Model          | Setup                                                              | Why                                         |
-|----------------|--------------------------------------------------------------------|---------------------------------------------|
-| `mlp_underfit` | one hidden neuron                                                  | too little capacity: low train *and* test R² |
-| `mlp_fit`      | two hidden layers of 64, early stopping                            | high train and test R²                      |
-| `mlp_overfit`  | two hidden layers of 256, no regularization, 10 000 epochs on only 20 training points | memorizes the 20 points: train R² ≫ test R² |
-
-These three models only illustrate the pipeline. How they are made to underfit and overfit is
-**not necessarily optimal** (e.g. a single neuron or 20 training points are rather crude). Think about
-which ways of controlling the fit are meaningful for your datasets and models, and argue for your choice.
-
-`Roughness` in [`iml_feature_effects/effects.py`](iml_feature_effects/effects.py) is a toy example of
-a property of an effect curve. Replace it with your own analysis. You are free to restructure
-everything, as long as the package stays installable and your results stay reproducible from the
-scripts in this repository.
 
 ## Code style
 
@@ -98,10 +93,10 @@ linter and formatter. A configuration is already included in `pyproject.toml`.
 
 ## AI statement
 
-> **Mandatory.** Replace this example with your own: which AI tools you used, for what, and how you
-> checked their output (or that you used none).
+We used Claude Code (Claude Sonnet 5.5) while working on this exercise. It:
 
-*Example:* I created this repository with Claude Code (Claude Opus 5.5). After clarifying the scope
-with it, it generated the code, tests and README based on the previous exercise as a style reference.
-I reviewed and edited the result and checked that it runs. I take full responsibility for and
-ownership of the content of this repository.
+- debugged errors in the experiment pipeline. Example: The cross-validation errors did not match the refitted models errors (sklearn adapts alpha internally to batch size).
+
+- wrote and changed code: grouping into overfit, fit and underfit, refined plotting scripts, and refactored code structure.
+
+- advised on the analysis: which properties to measure, where to place the group boundaries, reviewed our written analysis,and wrote parts of this README.
