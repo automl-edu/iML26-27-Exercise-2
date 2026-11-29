@@ -64,7 +64,7 @@ def _mlp(**kwargs) -> TransformedTargetRegressor:
     )
 
 
-def get_models(seed: int = 0) -> dict[str, BaseEstimator]:
+def get_models(seed: int = 67) -> dict[str, BaseEstimator]:
     """Return unfitted models, keyed by a unique name used in result tables.
 
     - ``mlp_underfit``: a single hidden neuron. The model is (up to the output layer) a ReLU of one
