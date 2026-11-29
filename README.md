@@ -122,8 +122,6 @@ and the CSV files to `results/`. The runtime depends on the machine and may amou
 |---|---|
 | `scripts/run_experiment.py` | Complete experiment: data loading, model ladders, PDP/ICE/ALE, evaluation measures, plots |
 | `figures/` | `*_complexity.png` (train vs. test score), `*_effects.png` (ICE, PDP, ALE per fit level), `summary_metrics.png` |
-| `results/train_test_selected_models.csv` | Training and test scores of the three selected models per dataset and model |
-| `results/summary_metrics.csv` | All evaluation measures (36 rows) |
 | `presentation/presentation.pdf` | Presentation slides |
 | `iml_feature_effects/`, `tests/` | Template package and tests; not used by the experiment script |
 
