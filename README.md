@@ -1,5 +1,9 @@
 # iML Exercise 2 · Feature effects across neural-network fits
 
+*Team Name: The Interpreters*
+
+*Team Members: AjayRaj Kannothpathikkandi, Namitha Santhosh*
+
 We ask whether an explanation changes when its model moves from underfitting to overfitting. Fashion-MNIST and MNIST use the same 2D CNN setup, so we can compare clothing regions and handwritten strokes directly. Concrete Compressive Strength adds a tabular regression task with a feature effect that is easy to interpret: curing age.
 
 ## Experiments
